@@ -1,0 +1,8 @@
+_sources/
+.DS_Store
+.netlify/
+.claude/
+.impeccable/
+# Personal course files kept local
+*.pdf
+*.ipynb

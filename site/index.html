@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Programación en Python — Roadmap de Estudio</title>
+  <meta name="description" content="Roadmap de estudio para el final de Programación en Python: fundamentos, colecciones, POO, paradigma funcional, archivos y regex, Flask, librerías e IA, con material y autoevaluación por tema." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230f5e4d'/><text x='32' y='42' font-family='monospace' font-size='26' font-weight='700' fill='white' text-anchor='middle'>py</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />
+  <link rel="stylesheet" href="assets/styles.css" />
+  <style>
+    :root { --accent: #0f5e4d; --accent-strong: #0a4639; --accent-soft: #e4f3ee; --accent-tint: #f2f9f6; }
+    .brand-pill, .progress-chip { border-color: #2f8a73; }
+    .topic-btn { border-color: #bfe0d5; }
+    .topic-chev { background: #d5ece4; }
+    .formula, .example { border-color: #cbe6dc; }
+    .cmp-table th { background: #e9f4f0; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-pill">PY · FINAL</span>
+        <span class="brand-title">Programación en Python</span>
+      </div>
+      <div class="progress-chip" aria-live="polite">
+        <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+        <span class="progress-text"><strong id="progress-done">0 / 0 listos (0%)</strong></span>
+        <span class="progress-sub"><span id="progress-learning">0</span> estudiando · <span id="progress-skip">0</span> omitidos</span>
+      </div>
+      <div class="topbar-actions">
+        <label class="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
+          <input id="search-input" type="search" placeholder="Buscar tema…" autocomplete="off" aria-label="Buscar tema" />
+        </label>
+        <button type="button" class="btn-ghost" id="reset-btn">Reiniciar</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="hero">
+      <div class="hero-dots" aria-hidden="true"></div>
+      <h1>Programación en Python</h1>
+      <p>Hacé clic en cualquier tema para abrir el material de estudio y la autoevaluación al instante.</p>
+    </section>
+
+    <div class="overview">
+      <aside class="side-card">
+        <h2 class="side-card-title">Nodos del programa</h2>
+        <div class="unit-filter" id="unit-filter"></div>
+      </aside>
+      <aside class="side-card side-card--muted">
+        <h2 class="side-card-title">Acceso rápido</h2>
+        <div class="quick-grid" id="quick-grid"></div>
+        <div class="legend">
+          <span><i class="dot dot--learning"></i>Estudiando</span>
+          <span><i class="dot dot--done"></i>Listo</span>
+          <span><i class="dot dot--skip"></i>Omitido</span>
+        </div>
+      </aside>
+    </div>
+
+    <div class="tree" id="tree"></div>
+    <p class="empty-search" id="empty-search" hidden>No hay temas que coincidan con la búsqueda.</p>
+  </main>
+
+  <footer class="footer">
+    Hecho por Maximo Kirichuk · Programación en Python · UAI
+    <span class="footer-note">Contenido basado en las clases 1 a 13, Flask, parciales y la guía de estudio del cuaderno de NotebookLM.</span>
+  </footer>
+
+  <div class="drawer-backdrop" id="drawer-backdrop"></div>
+  <aside class="drawer" id="drawer" aria-hidden="true" aria-labelledby="drawer-title">
+    <div class="drawer-topbar">
+      <div class="drawer-tabs" role="tablist">
+        <button type="button" class="drawer-tab is-active" data-tab="material" role="tab" aria-selected="true">Material</button>
+        <button type="button" class="drawer-tab" data-tab="quiz" role="tab" aria-selected="false" id="quiz-tab">Autoevaluación</button>
+      </div>
+      <div class="drawer-controls">
+        <div class="status-seg" role="group" aria-label="Estado del tema">
+          <button type="button" data-status="learning">📖 Estudiando</button>
+          <button type="button" data-status="done">✓ Listo</button>
+          <button type="button" data-status="skip">✕ Omitir</button>
+        </div>
+        <button type="button" class="drawer-close" id="drawer-close" aria-label="Cerrar panel">✕</button>
+      </div>
+    </div>
+    <div class="drawer-body" id="drawer-body"></div>
+    <nav class="drawer-nav">
+      <button type="button" id="prev-btn">←</button>
+      <button type="button" id="next-btn">→</button>
+    </nav>
+  </aside>
+
+  <script>window.COURSE_META = { storageKey: "py-final-progress-v1", unitLabel: "Nodo", unitPlural: "nodos", unitShort: "N", allLabel: "Todos los nodos" };</script>
+  <script src="data/n1.js"></script>
+  <script src="data/n2.js"></script>
+  <script src="data/n3.js"></script>
+  <script src="data/n4.js"></script>
+  <script src="data/n5.js"></script>
+  <script src="data/n6.js"></script>
+  <script src="data/n7.js"></script>
+  <script src="data/n8.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"></script>
+  <script defer src="assets/app.js"></script>
+</body>
+</html>
