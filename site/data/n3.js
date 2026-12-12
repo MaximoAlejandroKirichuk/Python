@@ -472,7 +472,7 @@ window.COURSE_UNITS.push({
             "Clase 6.pdf",
             "Clase 5.pdf",
             "Guia PY",
-            "Parcial+2+Programacion+en+python+Kirichuk+Maximo.pdf"
+            "Parcial 2 Programación en Python"
           ],
           "quiz": [
             {

@@ -214,7 +214,7 @@ window.COURSE_UNITS.push({
           "sources": [
             "Clase 10.pdf",
             "Guia PY",
-            "Parcial+2+Programacion+en+python+Kirichuk+Maximo.pdf"
+            "Parcial 2 Programación en Python"
           ],
           "quiz": [
             {
@@ -436,7 +436,7 @@ window.COURSE_UNITS.push({
           "sources": [
             "Clase 11.pdf",
             "Guia PY",
-            "Parcial+2+Programacion+en+python+Kirichuk+Maximo.pdf"
+            "Parcial 2 Programación en Python"
           ],
           "quiz": [
             {
@@ -520,7 +520,7 @@ window.COURSE_UNITS.push({
           "examTip": "Un patrón sin límite de longitud puede capturar parte de un código más largo: <code>r\"[A-Z]\\d{2}\"</code> sobre <code>C345</code> devuelve <code>C34</code>. Para validar un dato completo use <code>fullmatch</code>.",
           "sources": [
             "Clase 11.pdf",
-            "Parcial+2+Programacion+en+python+Kirichuk+Maximo.pdf",
+            "Parcial 2 Programación en Python",
             "Guia PY"
           ],
           "quiz": [
@@ -603,7 +603,7 @@ window.COURSE_UNITS.push({
           "sources": [
             "Guia PY",
             "Clase 10.pdf",
-            "Parcial+2+Programacion+en+python+Kirichuk+Maximo.pdf"
+            "Parcial 2 Programación en Python"
           ],
           "quiz": [
             {

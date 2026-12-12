@@ -79,7 +79,7 @@ window.COURSE_UNITS.push({
             "Clase 8.pdf",
             "Guia PY",
             "Clase 6.pdf",
-            "Parcial+2+Programacion+en+python+Kirichuk+Maximo.pdf"
+            "Parcial 2 Programación en Python"
           ],
           "quiz": [
             {
@@ -191,7 +191,7 @@ window.COURSE_UNITS.push({
             "Clase 8.pdf",
             "Clase 9.pdf",
             "Guia PY",
-            "Parcial+2+Programacion+en+python+Kirichuk+Maximo.pdf"
+            "Parcial 2 Programación en Python"
           ],
           "quiz": [
             {
@@ -271,7 +271,7 @@ window.COURSE_UNITS.push({
           "sources": [
             "Clase 9.pdf",
             "Guia PY",
-            "Parcial+2+Programacion+en+python+Kirichuk+Maximo.pdf"
+            "Parcial 2 Programación en Python"
           ],
           "quiz": [
             {
@@ -380,7 +380,7 @@ window.COURSE_UNITS.push({
           "sources": [
             "Clase 9.pdf",
             "Guia PY",
-            "Parcial+2+Programacion+en+python+Kirichuk+Maximo.pdf"
+            "Parcial 2 Programación en Python"
           ],
           "quiz": [
             {
@@ -577,7 +577,7 @@ window.COURSE_UNITS.push({
           },
           "examTip": "Si después hay que reutilizar los datos (por ejemplo, para varias rutas de Flask como en el 2.º parcial), se guarda <code>list(generador)</code>: el generador solo se puede recorrer una vez.",
           "sources": [
-            "Parcial+2+Programacion+en+python+Kirichuk+Maximo.pdf",
+            "Parcial 2 Programación en Python",
             "Clase 9.pdf",
             "Guia PY"
           ],
@@ -657,7 +657,7 @@ window.COURSE_UNITS.push({
           },
           "examTip": "Justificaciones esperadas: el contador persiste porque la envoltura es una clausura sobre la lista creada al decorar; la última línea imprime <code>nueva</code> porque el nombre ahora apunta a la envoltura. El material no usa <code>functools.wraps</code> y el 2.º parcial prohibía <code>functools</code>, así que se espera explicar el reemplazo, no evitarlo.",
           "sources": [
-            "Parcial+2+Programacion+en+python+Kirichuk+Maximo.pdf",
+            "Parcial 2 Programación en Python",
             "Clase 9.pdf",
             "Guia PY"
           ],
@@ -737,7 +737,7 @@ window.COURSE_UNITS.push({
           },
           "examTip": "En el 2.º parcial, con <code>[D, 50, \"10\"]</code> el tercer valor no llega al <code>raise</code>: la comparación <code>monto &gt; saldo</code> ya lanza <code>TypeError</code>. Y el <code>finally</code> imprime en las tres iteraciones, haya o no excepción.",
           "sources": [
-            "Parcial+2+Programacion+en+python+Kirichuk+Maximo.pdf",
+            "Parcial 2 Programación en Python",
             "Clase 9.pdf",
             "Clase 10.pdf",
             "Guia PY"

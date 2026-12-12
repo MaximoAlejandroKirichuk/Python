@@ -53,7 +53,7 @@ window.COURSE_UNITS.push({
           "sources": [
             "Flask_Clase1(1).pptx",
             "Flask_Clase2.pptx",
-            "Parcial+2+Programacion+en+python+Kirichuk+Maximo.pdf"
+            "Parcial 2 Programación en Python"
           ],
           "quiz": [
             {
@@ -247,7 +247,7 @@ window.COURSE_UNITS.push({
           "examTip": "<code>jsonify</code> arma la respuesta y <code>get_json</code> lee el pedido: no los confunda. Para devolver un error con JSON, use la tupla <code>jsonify(...), código</code>.",
           "sources": [
             "Flask_Clase2.pptx",
-            "Parcial+2+Programacion+en+python+Kirichuk+Maximo.pdf"
+            "Parcial 2 Programación en Python"
           ],
           "quiz": [
             {
@@ -415,7 +415,7 @@ window.COURSE_UNITS.push({
           "sources": [
             "Flask_Clase1(1).pptx",
             "Flask_Clase2.pptx",
-            "Parcial+2+Programacion+en+python+Kirichuk+Maximo.pdf"
+            "Parcial 2 Programación en Python"
           ],
           "quiz": [
             {
