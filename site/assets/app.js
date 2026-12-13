@@ -1,43 +1,53 @@
 (() => {
   "use strict";
 
+  // Per-site configuration (set in index.html before this script runs).
   const META = window.COURSE_META || {};
   const STORAGE_KEY = META.storageKey || "mda-final-progress-v1";
   const UNIT_LABEL = META.unitLabel || "Unidad";
   const UNIT_PLURAL = META.unitPlural || "unidades";
   const UNIT_SHORT = META.unitShort || "U";
   const ALL_LABEL = META.allLabel || `Todas las ${UNIT_PLURAL}`;
-  const STATUS = ["learning", "done", "skip"];
+  const SECTION_PLURAL = META.sectionPlural || "secciones";
+  // "section": one roadmap row per section, with a heading per unit.
+  // "unit-split": one row per unit; first section on the left, the rest on the right.
+  const ROW_MODE = META.rowMode || "section";
+
   const units = (window.COURSE_UNITS || []).slice().sort((a, b) => a.number - b.number);
 
-  // Flat topic index, in tree order, used for prev/next navigation and counters.
-  const topics = [];
+  // Flat topic index in reading order: drives prev/next navigation and counters.
+  const entries = [];
   for (const unit of units) {
     for (const section of unit.sections) {
-      for (const topic of section.topics) topics.push({ topic, section, unit });
+      for (const topic of section.topics) entries.push({ topic, section, unit });
     }
   }
-  const byId = new Map(topics.map((entry, index) => [entry.topic.id, { ...entry, index }]));
+  entries.forEach((entry, index) => (entry.index = index));
+  const byId = new Map(entries.map((entry) => [entry.topic.id, entry]));
 
   let progress = loadProgress();
-  let activeUnit = "all";
-  let currentId = null;
-  const quizState = new Map(); // topicId -> Map(questionIndex -> chosenIndex)
+  let activeTopicId = null;
+  let activeTab = "material";
+  const quizState = new Map(); // topicId -> Map(questionIndex -> chosen option index)
 
   const $ = (sel, root = document) => root.querySelector(sel);
-  const el = (tag, attrs = {}, html) => {
-    const node = document.createElement(tag);
-    for (const [k, v] of Object.entries(attrs)) {
-      if (k === "class") node.className = v;
-      else if (k === "dataset") Object.assign(node.dataset, v);
-      else node.setAttribute(k, v);
-    }
-    if (html !== undefined) node.innerHTML = html;
-    return node;
-  };
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const escapeHtml = (s) =>
     String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const plainText = (s) =>
+    String(s)
+      .replace(/<[^>]+>/g, "")
+      .replace(/\\\(|\\\)|\\\[|\\\]/g, "")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&amp;/g, "&");
+  const normalize = (s) =>
+    plainText(s)
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "");
 
+  // ---------- Persistence ----------
   function loadProgress() {
     try {
       const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
@@ -53,9 +63,19 @@
       /* storage unavailable: progress lives only in memory */
     }
   }
+  const getStatus = (id) => progress[id] || "none";
 
+  function setStatus(id, next) {
+    const resolved = getStatus(id) === next ? "none" : next;
+    if (resolved === "none") delete progress[id];
+    else progress[id] = resolved;
+    saveProgress();
+    syncAllUI();
+  }
+
+  // ---------- Math ----------
   function renderMath(root) {
-    if (typeof window.renderMathInElement !== "function") return;
+    if (!root || typeof window.renderMathInElement !== "function") return;
     window.renderMathInElement(root, {
       delimiters: [
         { left: "\\[", right: "\\]", display: true },
@@ -69,242 +89,296 @@
     return `<code>${escapeHtml(tex)}</code>`;
   }
 
-  // ---------- Overview ----------
-  function renderOverview() {
-    const filter = $("#unit-filter");
-    const quick = $("#quick-grid");
-    filter.innerHTML = "";
-    quick.innerHTML = "";
+  // ---------- Header cards ----------
+  function renderHeader() {
+    const allBtn = `
+      <button type="button" class="block-btn is-active" data-block-filter="all">
+        <span>${escapeHtml(ALL_LABEL)}<span class="block-btn-sub">Mapa completo (${units.length} ${escapeHtml(UNIT_PLURAL)})</span></span>
+        <span class="block-count-pill" data-block-count="all">0/0</span>
+      </button>`;
+    const unitBtns = units
+      .map((unit) => {
+        const count = unit.sections.reduce((n, s) => n + s.topics.length, 0);
+        return `
+          <button type="button" class="block-btn" data-block-filter="${escapeHtml(unit.id)}">
+            <span>${escapeHtml(UNIT_LABEL)} ${unit.number} · ${unit.title}<span class="block-btn-sub">${unit.sections.length} ${escapeHtml(SECTION_PLURAL)} · ${count} temas</span></span>
+            <span class="block-count-pill" data-block-count="${escapeHtml(unit.id)}">0/0</span>
+          </button>`;
+      })
+      .join("");
+    $("#block-filter-list").innerHTML = allBtn + unitBtns;
 
-    const allBtn = el("button", { type: "button", class: "unit-btn", dataset: { unit: "all" } },
-      `<span><span class="unit-btn-name">${ALL_LABEL}</span><span class="unit-btn-sub">Mapa completo (${units.length} ${UNIT_PLURAL} · ${topics.length} temas)</span></span><span class="count-pill" data-count="all"></span>`);
-    filter.append(allBtn);
-
-    for (const unit of units) {
-      const count = unit.sections.reduce((n, s) => n + s.topics.length, 0);
-      filter.append(
-        el("button", { type: "button", class: "unit-btn", dataset: { unit: unit.id } },
-          `<span><span class="unit-btn-name">${UNIT_LABEL} ${unit.number} · ${escapeHtml(unit.title)}</span><span class="unit-btn-sub">${unit.sections.length} bloques · ${count} temas</span></span><span class="count-pill" data-count="${unit.id}"></span>`)
-      );
-      quick.append(el("a", { class: "quick-link", href: `#${unit.id}`, title: unit.title }, `${UNIT_SHORT}${unit.number}<small>${escapeHtml(shortTitle(unit.title))}</small>`));
-    }
-
-    filter.addEventListener("click", (e) => {
-      const btn = e.target.closest(".unit-btn");
-      if (!btn) return;
-      activeUnit = btn.dataset.unit;
-      applyFilters();
-    });
-    quick.addEventListener("click", (e) => {
-      const link = e.target.closest(".quick-link");
-      if (!link) return;
-      if (activeUnit !== "all" && activeUnit !== link.getAttribute("href").slice(1)) {
-        activeUnit = "all";
-        applyFilters();
-      }
-    });
-  }
-  function shortTitle(title) {
-    return title.split(/[ ,]/)[0];
+    $("#quick-jump-grid").innerHTML = units
+      .map(
+        (unit) =>
+          `<a class="quick-jump-link" href="#${escapeHtml(unit.id)}" title="${escapeHtml(plainText(unit.title))}">${escapeHtml(UNIT_SHORT)}${unit.number}</a>`
+      )
+      .join("");
   }
 
-  // ---------- Tree ----------
-  function renderTree() {
-    const tree = $("#tree");
-    tree.innerHTML = "";
-    for (const unit of units) {
-      const unitEl = el("section", { class: "unit", id: unit.id, dataset: { unit: unit.id } });
-      unitEl.append(
-        el("header", { class: "unit-head" },
-          `<span class="unit-tag">${UNIT_LABEL} ${unit.number}</span>
-           <h2 class="unit-title">${escapeHtml(unit.title)}</h2>
-           <div class="unit-meta"><span>📄 ${escapeHtml(unit.source)}</span><span data-unit-count="${unit.id}"></span></div>
-           <div class="unit-progress"><div data-unit-bar="${unit.id}"></div></div>`)
-      );
-      for (const section of unit.sections) {
-        const card = el("div", { class: "section-card", dataset: { section: section.id } });
-        card.append(el("h3", { class: "section-title" }, `<span>${escapeHtml(section.number)}.</span>${section.title}`));
-        const grid = el("div", { class: "topic-grid" });
-        for (const topic of section.topics) {
-          const btn = el("button", { type: "button", class: "topic-btn", dataset: { topic: topic.id } },
-            `<span class="topic-code">${escapeHtml(topic.code)}</span><span class="topic-name">${topic.title}</span><span class="topic-chev">›</span>`);
-          grid.append(btn);
-        }
-        card.append(grid);
-        unitEl.append(card);
-      }
-      tree.append(unitEl);
-    }
-    tree.addEventListener("click", (e) => {
-      const btn = e.target.closest(".topic-btn");
-      if (btn) openTopic(btn.dataset.topic);
-    });
-    renderMath(tree);
+  // ---------- Roadmap canvas ----------
+  function topicNodeHtml(topic, { variant = "sub", fullWidth = false, connector = false } = {}) {
+    const name = escapeHtml(plainText(topic.title));
+    const nodeClass = ["roadmap-node", "roadmap-node--sub", variant === "compact" ? "roadmap-node--compact" : ""]
+      .filter(Boolean)
+      .join(" ");
+    const id = escapeHtml(topic.id);
+    return `
+      <div class="node-wrapper${fullWidth ? " node-wrapper--full" : ""}" data-topic-id="${id}" data-status="none"${connector ? ` data-connector-target="${id}"` : ""}>
+        <div class="status-popover" role="group" aria-label="Estado de ${name}">
+          <button type="button" class="popover-btn" data-status-action="learning" data-topic-target="${id}" title="Marcar como Estudiando"><span aria-hidden="true">📖</span> Estudiando</button>
+          <button type="button" class="popover-btn" data-status-action="done" data-topic-target="${id}" title="Marcar como Listo"><span aria-hidden="true">✓</span> Listo</button>
+          <button type="button" class="popover-btn" data-status-action="skip" data-topic-target="${id}" title="Omitir tema"><span aria-hidden="true">✕</span> Omitir</button>
+        </div>
+        <button type="button" class="${nodeClass}" data-open-topic="${id}" aria-label="Estudiar ${name}">
+          <span class="node-label">${topic.title}</span>
+          <span class="node-status-badge" data-badge-for="${id}" aria-hidden="true">›</span>
+        </button>
+      </div>`;
   }
 
-  function applyFilters() {
-    const query = normalize($("#search-input").value.trim());
-    let visible = 0;
-    for (const unitEl of document.querySelectorAll(".unit")) {
-      const unitMatch = activeUnit === "all" || unitEl.dataset.unit === activeUnit;
-      let unitVisible = 0;
-      for (const card of unitEl.querySelectorAll(".section-card")) {
-        let cardVisible = 0;
-        for (const btn of card.querySelectorAll(".topic-btn")) {
-          const { topic, section } = byId.get(btn.dataset.topic);
-          const hit = !query || normalize(`${topic.code} ${topic.title} ${section.title} ${topic.summary}`).includes(query);
-          btn.classList.toggle("is-hidden", !hit);
-          if (hit) cardVisible++;
-        }
-        card.hidden = cardVisible === 0;
-        unitVisible += cardVisible;
-      }
-      const show = unitMatch && unitVisible > 0;
-      unitEl.classList.toggle("is-hidden", !show);
-      if (show) visible += unitVisible;
-    }
-    $("#empty-search").hidden = visible > 0;
-    for (const btn of document.querySelectorAll(".unit-btn")) btn.classList.toggle("is-active", btn.dataset.unit === activeUnit);
-  }
-  function normalize(s) {
-    return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\\[a-z]+/g, " ");
+  function codeNumber(code, last) {
+    const nums = String(code).match(/[A-Z]?\d+(?:\.\d+)*/g);
+    if (!nums) return String(code);
+    return last ? nums[nums.length - 1] : nums[0];
   }
 
-  // ---------- Progress ----------
-  function setStatus(id, status) {
-    if (progress[id] === status) delete progress[id];
-    else progress[id] = status;
-    saveProgress();
-    refreshStatus();
-  }
-  function refreshStatus() {
-    const counts = { learning: 0, done: 0, skip: 0 };
-    for (const btn of document.querySelectorAll(".topic-btn")) {
-      const status = progress[btn.dataset.topic];
-      if (STATUS.includes(status)) btn.dataset.status = status;
-      else delete btn.dataset.status;
-    }
-    for (const id of Object.keys(progress)) if (byId.has(id) && counts[progress[id]] !== undefined) counts[progress[id]]++;
-
-    const total = topics.length;
-    const pct = total ? Math.round((counts.done / total) * 100) : 0;
-    $("#progress-done").textContent = `${counts.done} / ${total} listos (${pct}%)`;
-    $("#progress-learning").textContent = counts.learning;
-    $("#progress-skip").textContent = counts.skip;
-    $("#progress-fill").style.width = `${pct}%`;
-
-    const doneIn = (unitId) => topics.filter((t) => (unitId === "all" || t.unit.id === unitId) && progress[t.topic.id] === "done").length;
-    const totalIn = (unitId) => topics.filter((t) => unitId === "all" || t.unit.id === unitId).length;
-    for (const pill of document.querySelectorAll("[data-count]")) pill.textContent = `${doneIn(pill.dataset.count)}/${totalIn(pill.dataset.count)}`;
-    for (const span of document.querySelectorAll("[data-unit-count]")) {
-      const id = span.dataset.unitCount;
-      span.textContent = `${doneIn(id)} / ${totalIn(id)} listos`;
-    }
-    for (const bar of document.querySelectorAll("[data-unit-bar]")) {
-      const id = bar.dataset.unitBar;
-      bar.style.width = `${(doneIn(id) / totalIn(id)) * 100}%`;
-    }
-    if (currentId) {
-      for (const btn of document.querySelectorAll(".status-seg button"))
-        btn.classList.toggle("is-active", progress[currentId] === btn.dataset.status);
-    }
+  function groupBoxHtml(groupId, title, topics) {
+    const short = topics.every((t) => plainText(t.title).length <= 24);
+    const grid = topics.length % 2 === 0 && short;
+    const items = topics
+      .map((t) => topicNodeHtml(t, { variant: grid ? "compact" : "sub", fullWidth: true }))
+      .join("");
+    return `
+      <div class="topic-group-box" data-connector-target="${escapeHtml(groupId)}">
+        <h3 class="topic-group-title">${title}</h3>
+        <div class="${grid ? "topic-group-items--grid" : "topic-group-items--stack"}">${items}</div>
+      </div>`;
   }
 
-  // ---------- Drawer ----------
-  function openTopic(id, { pushHash = true } = {}) {
-    const entry = byId.get(id);
-    if (!entry) return;
-    currentId = id;
-    const { topic, section, unit, index } = entry;
-
-    $("#quiz-tab").textContent = `Autoevaluación (${topic.quiz.length})`;
-    switchTab("material");
-
-    const prev = topics[index - 1];
-    const next = topics[index + 1];
-    const prevBtn = $("#prev-btn");
-    const nextBtn = $("#next-btn");
-    prevBtn.disabled = !prev;
-    nextBtn.disabled = !next;
-    prevBtn.innerHTML = prev ? `← ${prev.topic.title}` : "←";
-    nextBtn.innerHTML = next ? `${next.topic.title} →` : "→";
-    prevBtn.dataset.target = prev ? prev.topic.id : "";
-    nextBtn.dataset.target = next ? next.topic.id : "";
-    renderMath(prevBtn.parentElement);
-
-    const drawer = $("#drawer");
-    drawer.classList.add("is-open");
-    drawer.setAttribute("aria-hidden", "false");
-    $("#drawer-backdrop").classList.add("is-open");
-    document.body.style.overflow = "hidden";
-    $("#drawer-body").scrollTop = 0;
-    refreshStatus();
-    if (pushHash) history.replaceState(null, "", `#tema=${id}`);
-  }
-  function closeDrawer() {
-    currentId = null;
-    const drawer = $("#drawer");
-    drawer.classList.remove("is-open");
-    drawer.setAttribute("aria-hidden", "true");
-    $("#drawer-backdrop").classList.remove("is-open");
-    document.body.style.overflow = "";
-    if (location.hash.startsWith("#tema=")) history.replaceState(null, "", location.pathname + location.search);
-  }
-  function switchTab(tab) {
-    for (const btn of document.querySelectorAll(".drawer-tab")) {
-      const active = btn.dataset.tab === tab;
-      btn.classList.toggle("is-active", active);
-      btn.setAttribute("aria-selected", String(active));
-    }
-    const entry = byId.get(currentId);
-    if (!entry) return;
-    const body = $("#drawer-body");
-    body.innerHTML = tab === "quiz" ? quizHtml(entry.topic) : materialHtml(entry.topic, entry.section, entry.unit);
-    body.scrollTop = 0;
-    renderMath(body);
+  // A side with few topics shows them as single nodes; a longer one keeps the
+  // first topic on its own and groups the rest in a box, like the reference map.
+  function sideHtml(sideId, topics) {
+    if (topics.length <= 3) return topics.map((t) => topicNodeHtml(t, { connector: true })).join("");
+    const [first, ...rest] = topics;
+    const from = codeNumber(rest[0].code, false);
+    const to = codeNumber(rest[rest.length - 1].code, true);
+    const title = from === to ? `Tema ${escapeHtml(from)}` : `Temas ${escapeHtml(from)} – ${escapeHtml(to)}`;
+    return topicNodeHtml(first, { connector: true }) + groupBoxHtml(`${sideId}-group`, title, rest);
   }
 
-  function materialHtml(topic, section, unit) {
+  function centerNodeHtml(key, tag, label, topicIds) {
+    return `
+      <div class="node-wrapper" data-center-key="${escapeHtml(key)}" data-center-topics="${escapeHtml(topicIds.join(" "))}" data-status="none">
+        <button type="button" class="roadmap-node roadmap-node--center" data-open-topic="${escapeHtml(topicIds[0])}" aria-label="Estudiar ${escapeHtml(plainText(label))}">
+          <span class="node-unit-tag">${tag}</span>
+          <span class="node-label">${label}</span>
+          <span class="node-status-badge" data-center-badge aria-hidden="true">›</span>
+        </button>
+      </div>`;
+  }
+
+  function rowHtml({ id, unitId, key, tag, label, topics, left, right }) {
+    return `
+      <div class="rama-row"${id ? ` id="${escapeHtml(id)}"` : ""} data-unit-id="${escapeHtml(unitId)}">
+        <div class="branch-col branch-col--left" data-branch-side="left">${left}</div>
+        <div class="center-col">${centerNodeHtml(key, tag, label, topics.map((t) => t.id))}</div>
+        <div class="branch-col branch-col--right" data-branch-side="right">${right}</div>
+      </div>`;
+  }
+
+  function renderCanvas() {
     const parts = [];
-    parts.push(`<span class="meta-pill">${UNIT_LABEL} ${unit.number} · ${escapeHtml(unit.title)} · ${escapeHtml(section.number)}. ${section.title}</span>`);
-    parts.push(`<h2 class="drawer-title" id="drawer-title"><span class="code">${escapeHtml(topic.code)}</span>${topic.title}</h2>`);
+    for (const unit of units) {
+      const tag = `${escapeHtml(UNIT_LABEL)} ${unit.number}`;
+
+      if (ROW_MODE === "unit-split") {
+        const [leftSection, ...rightSections] = unit.sections;
+        const sectionBox = (section) => groupBoxHtml(section.id, section.title, section.topics);
+        parts.push(
+          rowHtml({
+            id: unit.id,
+            unitId: unit.id,
+            key: unit.id,
+            tag,
+            label: `${unit.number}. ${unit.title}`,
+            topics: unit.sections.flatMap((s) => s.topics),
+            left: leftSection ? sectionBox(leftSection) : "",
+            right: rightSections.map(sectionBox).join(""),
+          })
+        );
+        continue;
+      }
+
+      parts.push(`
+        <div class="unit-heading-row" id="${escapeHtml(unit.id)}" data-unit-id="${escapeHtml(unit.id)}">
+          <div class="unit-heading">
+            <span class="unit-heading-kicker">${tag}</span>
+            <span class="unit-heading-title">${unit.title}</span>
+          </div>
+        </div>`);
+      for (const section of unit.sections) {
+        const split = Math.floor(section.topics.length / 2);
+        parts.push(
+          rowHtml({
+            unitId: unit.id,
+            key: section.id,
+            tag,
+            label: `${escapeHtml(section.number)}. ${section.title}`,
+            topics: section.topics,
+            left: sideHtml(`${section.id}-left`, section.topics.slice(0, split)),
+            right: sideHtml(`${section.id}-right`, section.topics.slice(split)),
+          })
+        );
+      }
+    }
+    $("#roadmap-canvas").insertAdjacentHTML("beforeend", parts.join(""));
+  }
+
+  // ---------- Status sync ----------
+  const badgeSymbol = (status) => ({ done: "✓", learning: "•", skip: "✕" })[status] || "›";
+
+  function centerStatus(ids) {
+    const statuses = ids.map(getStatus);
+    if (statuses.every((s) => s === "done")) return "done";
+    if (statuses.every((s) => s === "skip")) return "skip";
+    if (statuses.some((s) => s !== "none")) return "learning";
+    return "none";
+  }
+
+  function syncAllUI() {
+    $$(".node-wrapper[data-topic-id]").forEach((wrapper) => {
+      const status = getStatus(wrapper.dataset.topicId);
+      wrapper.dataset.status = status;
+      const badge = wrapper.querySelector("[data-badge-for]");
+      if (badge) badge.textContent = badgeSymbol(status);
+      wrapper.querySelectorAll(".popover-btn[data-status-action]").forEach((btn) => {
+        btn.classList.toggle("is-selected", btn.dataset.statusAction === status);
+      });
+    });
+
+    $$(".node-wrapper[data-center-key]").forEach((wrapper) => {
+      const status = centerStatus(wrapper.dataset.centerTopics.split(" "));
+      wrapper.dataset.status = status;
+      const badge = wrapper.querySelector("[data-center-badge]");
+      if (badge) badge.textContent = badgeSymbol(status);
+    });
+
+    let done = 0;
+    let learning = 0;
+    let skip = 0;
+    const perUnit = new Map(units.map((u) => [u.id, { done: 0, total: 0 }]));
+    for (const { topic, unit } of entries) {
+      const s = getStatus(topic.id);
+      const bucket = perUnit.get(unit.id);
+      bucket.total += 1;
+      if (s === "done") {
+        done += 1;
+        bucket.done += 1;
+      } else if (s === "learning") learning += 1;
+      else if (s === "skip") skip += 1;
+    }
+    const total = entries.length;
+    const pct = total ? Math.round((done / total) * 100) : 0;
+    $("#global-progress-fill").style.width = `${pct}%`;
+    $("#global-progress-text").textContent = `${done} / ${total} listos (${pct}%)`;
+    $("#global-progress-breakdown").innerHTML = `<span>${learning} estudiando</span><span>·</span><span>${skip} omitidos</span>`;
+
+    $$("[data-block-count]").forEach((pill) => {
+      const key = pill.dataset.blockCount;
+      const c = key === "all" ? { done, total } : perUnit.get(key);
+      if (c) pill.textContent = `${c.done}/${c.total}`;
+    });
+
+    if (activeTopicId) {
+      const status = getStatus(activeTopicId);
+      $$(".drawer-status-btn[data-drawer-status]").forEach((btn) => {
+        btn.classList.toggle("is-active", btn.dataset.drawerStatus === status);
+      });
+    }
+  }
+
+  // ---------- Drawer content ----------
+  function sectionName(section) {
+    return section.number && ROW_MODE === "section" ? `${escapeHtml(section.number)}. ${section.title}` : section.title;
+  }
+
+  function metaPill({ section, unit }) {
+    return `<div class="drawer-meta-pill">${escapeHtml(UNIT_LABEL)} ${unit.number} · ${unit.title} · ${sectionName(section)}</div>`;
+  }
+
+  function materialHtml(entry) {
+    const { topic } = entry;
+    const parts = [metaPill(entry)];
+    parts.push(`<h2 class="drawer-title" id="drawer-topic-title"><span class="drawer-title-code">${escapeHtml(topic.code)}</span>${topic.title}</h2>`);
     parts.push(`<p class="drawer-summary">${topic.summary}</p>`);
 
-    parts.push(`<section class="d-section"><h3 class="d-section-title">📌 Conceptos clave</h3><ul class="keypoints">${topic.keyPoints
-      .map((kp) => `<li><strong>${kp.term}:</strong> ${kp.text}</li>`)
-      .join("")}</ul></section>`);
+    parts.push(`
+      <section class="drawer-section">
+        <h3 class="drawer-section-title">📌 Conceptos clave</h3>
+        <ul class="keypoints-list">${topic.keyPoints.map((kp) => `<li><strong>${kp.term}:</strong> ${kp.text}</li>`).join("")}</ul>
+      </section>`);
 
     if (topic.formulas && topic.formulas.length) {
-      parts.push(`<section class="d-section"><h3 class="d-section-title">🧮 Fórmulas</h3><div class="formula-list">${topic.formulas
-        .map((f) => `<div class="formula"><div class="formula-label">${f.label}</div>${texToHtml(f.tex)}</div>`)
-        .join("")}</div></section>`);
+      parts.push(`
+        <section class="drawer-section">
+          <h3 class="drawer-section-title">📐 Fórmulas y reglas</h3>
+          ${topic.formulas
+            .map((f) => `<div class="formula-card"><div class="formula-label">${f.label}</div><div class="formula-expr">${texToHtml(f.tex)}</div></div>`)
+            .join("")}
+        </section>`);
     }
 
     if (topic.table) {
       const t = topic.table;
-      parts.push(`<section class="d-section"><h3 class="d-section-title">📊 ${t.title}</h3><div class="table-wrap"><table class="cmp-table"><thead><tr>${t.headers
-        .map((h) => `<th>${h}</th>`)
-        .join("")}</tr></thead><tbody>${t.rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div></section>`);
+      parts.push(`
+        <section class="drawer-section">
+          <h3 class="drawer-section-title">⚖️ ${t.title || "Cuadro comparativo"}</h3>
+          <div class="comparison-table-wrap">
+            <table class="comparison-table">
+              <thead><tr>${t.headers.map((h) => `<th>${h}</th>`).join("")}</tr></thead>
+              <tbody>${t.rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody>
+            </table>
+          </div>
+        </section>`);
     }
 
     if (topic.example) {
       const ex = topic.example;
-      parts.push(`<section class="d-section"><h3 class="d-section-title">🧪 ${ex.title}</h3><div class="example">${
-        ex.statement ? `<p class="example-statement">${ex.statement}</p>` : ""
-      }<ol>${ex.steps.map((s) => `<li>${s}</li>`).join("")}</ol>${ex.result ? `<div class="example-result">${ex.result}</div>` : ""}</div></section>`);
+      parts.push(`
+        <section class="drawer-section">
+          <h3 class="drawer-section-title">🧪 ${ex.title}</h3>
+          <div class="example-box example-box--rich">
+            ${ex.statement ? `<p>${ex.statement}</p>` : ""}
+            <ol>${ex.steps.map((s) => `<li>${s}</li>`).join("")}</ol>
+            ${ex.result ? `<div class="example-result">${ex.result}</div>` : ""}
+          </div>
+        </section>`);
     }
 
     if (topic.examTip) {
-      parts.push(`<section class="d-section"><h3 class="d-section-title">🎯 Clave de final</h3><div class="exam-tip">${topic.examTip}</div></section>`);
+      parts.push(`
+        <div class="exam-tip-box">
+          <h3 class="exam-tip-title">🎯 Clave de Final / Justificación teórica</h3>
+          <p class="exam-tip-text">${topic.examTip}</p>
+        </div>`);
     }
 
-    parts.push(`<section class="d-section"><h3 class="d-section-title">📚 Fuentes del cuaderno NotebookLM</h3><div class="sources-list">${topic.sources
-      .map((s) => `<span class="source-chip">${escapeHtml(s)}</span>`)
-      .join("")}</div></section>`);
+    parts.push(`
+      <section class="drawer-section">
+        <h3 class="drawer-section-title">📚 Fuentes del cuaderno NotebookLM</h3>
+        <div class="resource-list">${topic.sources
+          .map((s) => {
+            const kind = /\.pdf$/i.test(s) ? "PDF" : "Guía";
+            return `<div class="resource-row"><span class="resource-badge resource-badge--${kind}">${kind}</span><span>${escapeHtml(s)}</span></div>`;
+          })
+          .join("")}</div>
+      </section>`);
     return parts.join("");
   }
 
-  // Deterministic Fisher–Yates shuffle seeded by a string (FNV-1a + xorshift).
+  // Deterministic Fisher–Yates shuffle seeded by a string (FNV-1a + xorshift),
+  // so the correct option is not always in the same slot but stays stable.
   function optionOrder(seed, n) {
     let h = 2166136261;
     for (let i = 0; i < seed.length; i++) {
@@ -313,100 +387,357 @@
     }
     const idx = Array.from({ length: n }, (_, i) => i);
     for (let i = n - 1; i > 0; i--) {
-      h ^= h << 13; h ^= h >>> 17; h ^= h << 5;
+      h ^= h << 13;
+      h ^= h >>> 17;
+      h ^= h << 5;
       const j = (h >>> 0) % (i + 1);
       [idx[i], idx[j]] = [idx[j], idx[i]];
     }
     return idx;
   }
 
-  function quizHtml(topic) {
+  function quizHtml(entry) {
+    const { topic } = entry;
     const answers = quizState.get(topic.id) || new Map();
-    const answered = answers.size;
     const correct = [...answers.entries()].filter(([qi, chosen]) => topic.quiz[qi].answer === chosen).length;
-    const letters = "ABCDEF";
     const cards = topic.quiz
       .map((q, qi) => {
         const chosen = answers.get(qi);
-        const done = chosen !== undefined;
-        // Display order is a stable shuffle so the correct option is not always in the same slot.
-        const order = optionOrder(`${topic.id}:${qi}`, q.options.length);
-        const opts = order
-          .map((oi, pos) => {
-            let cls = "q-opt";
-            if (done && oi === q.answer) cls += " is-correct";
-            else if (done && oi === chosen) cls += " is-wrong";
-            return `<button type="button" class="${cls}" data-q="${qi}" data-o="${oi}" ${done ? "disabled" : ""}><span class="q-letter">${letters[pos]}</span><span>${q.options[oi]}</span></button>`;
+        const answered = chosen !== undefined;
+        const options = optionOrder(`${topic.id}:${qi}`, q.options.length)
+          .map((oi) => {
+            let cls = "quiz-option-btn";
+            let prefix = "";
+            if (answered && oi === q.answer) {
+              cls += " is-correct";
+              prefix = "✓ ";
+            } else if (answered && oi === chosen) {
+              cls += " is-wrong";
+              prefix = "✗ ";
+            }
+            return `<button type="button" class="${cls}" data-quiz-question="${qi}" data-quiz-option="${oi}" ${answered ? "disabled" : ""}>${prefix}${q.options[oi]}</button>`;
           })
           .join("");
-        const correctLetter = letters[order.indexOf(q.answer)];
-        const explain = done
-          ? `<div class="q-explain">${chosen === q.answer ? '<strong class="ok">✓ Correcto.</strong>' : `<strong class="bad">✕ Incorrecto.</strong> La respuesta es <strong>${correctLetter}</strong>.`} ${q.explain}</div>`
+        const explanation = answered
+          ? `<div class="quiz-explanation">${
+              chosen === q.answer ? '<strong class="is-ok">✓ Correcto.</strong>' : '<strong class="is-bad">✗ Incorrecto.</strong>'
+            } ${q.explain}</div>`
           : "";
-        return `<div class="q-card"><p class="q-text"><span class="q-num">${qi + 1}.</span>${q.q}</p><div class="q-options">${opts}</div>${explain}</div>`;
+        return `<div class="quiz-card"><p class="quiz-question">${qi + 1}. ${q.q}</p><div class="quiz-options">${options}</div>${explanation}</div>`;
       })
       .join("");
-    return `<div class="quiz-score"><span>Respondidas <strong>${answered}/${topic.quiz.length}</strong> · Correctas <strong>${correct}</strong></span><button type="button" class="quiz-reset" data-quiz-reset>Reintentar</button></div>${cards}`;
+
+    return `
+      ${metaPill(entry)}
+      <h2 class="drawer-title" id="drawer-topic-title">Autoevaluación: ${topic.title}</h2>
+      <div class="quiz-score-bar">
+        <span>Respondidas: ${answers.size} / ${topic.quiz.length} · Correctas: ${correct}</span>
+        <button type="button" class="btn-reset" id="quiz-retry-btn">Reintentar</button>
+      </div>
+      ${cards}`;
   }
 
-  function bindDrawer() {
-    $("#drawer-close").addEventListener("click", closeDrawer);
-    $("#drawer-backdrop").addEventListener("click", closeDrawer);
-    for (const btn of document.querySelectorAll(".drawer-tab")) btn.addEventListener("click", () => switchTab(btn.dataset.tab));
-    for (const btn of document.querySelectorAll(".status-seg button"))
-      btn.addEventListener("click", () => currentId && setStatus(currentId, btn.dataset.status));
-    for (const btn of [$("#prev-btn"), $("#next-btn")])
-      btn.addEventListener("click", () => btn.dataset.target && openTopic(btn.dataset.target));
+  const shortNavLabel = (topic) => {
+    const text = plainText(topic.title);
+    return text.length > 38 ? `${text.slice(0, 36)}…` : text;
+  };
 
-    $("#drawer-body").addEventListener("click", (e) => {
-      if (!currentId) return;
-      const topic = byId.get(currentId).topic;
-      if (e.target.closest("[data-quiz-reset]")) {
-        quizState.delete(currentId);
-        switchTab("quiz");
+  function renderDrawerContent() {
+    const entry = activeTopicId && byId.get(activeTopicId);
+    if (!entry) return;
+    const body = $("#drawer-body");
+    const tabMaterial = $("#tab-material");
+    const tabQuiz = $("#tab-quiz");
+    tabMaterial.classList.toggle("is-active", activeTab === "material");
+    tabMaterial.setAttribute("aria-selected", String(activeTab === "material"));
+    tabQuiz.classList.toggle("is-active", activeTab === "quiz");
+    tabQuiz.setAttribute("aria-selected", String(activeTab === "quiz"));
+    tabQuiz.textContent = `Autoevaluación (${entry.topic.quiz.length})`;
+
+    body.innerHTML = activeTab === "quiz" ? quizHtml(entry) : materialHtml(entry);
+    renderMath(body);
+
+    const prev = entries[entry.index - 1];
+    const next = entries[entry.index + 1];
+    const prevBtn = $("#drawer-prev-btn");
+    const nextBtn = $("#drawer-next-btn");
+    prevBtn.disabled = !prev;
+    prevBtn.textContent = prev ? `← ${shortNavLabel(prev.topic)}` : "← Anterior";
+    nextBtn.disabled = !next;
+    nextBtn.textContent = next ? `${shortNavLabel(next.topic)} →` : "Siguiente →";
+
+    body.scrollTop = 0;
+    syncAllUI();
+  }
+
+  function openTopic(id, tab = "material") {
+    if (!byId.has(id)) return;
+    const drawer = $("#study-drawer");
+    const backdrop = $("#drawer-backdrop");
+    activeTopicId = id;
+    activeTab = tab;
+    drawer.hidden = false;
+    requestAnimationFrame(() => {
+      drawer.classList.add("is-open");
+      backdrop.classList.add("is-open");
+    });
+    history.replaceState(null, "", `#tema=${encodeURIComponent(id)}`);
+    renderDrawerContent();
+  }
+
+  function closeDrawer() {
+    const drawer = $("#study-drawer");
+    drawer.classList.remove("is-open");
+    $("#drawer-backdrop").classList.remove("is-open");
+    activeTopicId = null;
+    history.replaceState(null, "", location.pathname + location.search);
+    setTimeout(() => {
+      if (!activeTopicId) drawer.hidden = true;
+    }, 220);
+  }
+
+  function step(delta) {
+    const entry = activeTopicId && byId.get(activeTopicId);
+    const target = entry && entries[entry.index + delta];
+    if (target) openTopic(target.topic.id, "material");
+  }
+
+  // ---------- Search ----------
+  const searchIndex = entries.map((entry) => ({
+    entry,
+    haystack: normalize(
+      [
+        entry.topic.code,
+        entry.topic.title,
+        entry.topic.summary,
+        entry.unit.title,
+        entry.section.title,
+        ...entry.topic.keyPoints.map((kp) => `${kp.term} ${kp.text}`),
+      ].join(" ")
+    ),
+  }));
+
+  function updateSearch(query) {
+    const results = $("#topic-search-results");
+    const q = normalize(query.trim());
+    if (!q) {
+      results.hidden = true;
+      results.innerHTML = "";
+      return;
+    }
+    const terms = q.split(/\s+/);
+    const matches = searchIndex.filter(({ haystack }) => terms.every((t) => haystack.includes(t))).slice(0, 8);
+    if (!matches.length) {
+      results.innerHTML = `<div class="search-result-item"><span class="search-result-meta">Sin coincidencias para "${escapeHtml(query)}"</span></div>`;
+      results.hidden = false;
+      return;
+    }
+    results.innerHTML = matches
+      .map(
+        ({ entry: { topic, unit } }) => `
+          <button type="button" class="search-result-item" data-search-topic="${escapeHtml(topic.id)}">
+            <span class="search-result-title">${escapeHtml(topic.code)} · ${topic.title}</span>
+            <span class="search-result-meta">${escapeHtml(UNIT_LABEL)} ${unit.number} · ${unit.title}</span>
+          </button>`
+      )
+      .join("");
+    results.hidden = false;
+    renderMath(results);
+  }
+
+  // ---------- Connectors (spine + dotted curved branches) ----------
+  function drawConnectors() {
+    const canvas = $("#roadmap-canvas");
+    const svg = $("#connector-layer");
+    if (!canvas || !svg) return;
+    if (window.innerWidth <= 960) {
+      svg.innerHTML = "";
+      return;
+    }
+    const canvasRect = canvas.getBoundingClientRect();
+    const width = canvas.scrollWidth;
+    const height = canvas.scrollHeight;
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.setAttribute("width", String(width));
+    svg.setAttribute("height", String(height));
+
+    const branchStroke = 'fill="none" stroke="#B81D4E" stroke-width="2.4" stroke-dasharray="4 5" stroke-linecap="round"';
+    const parts = [];
+    const centers = [];
+
+    for (const row of $$(".rama-row", canvas)) {
+      const center = $(".center-col .roadmap-node--center", row);
+      if (!center) continue;
+      const c = center.getBoundingClientRect();
+      centers.push(c);
+      const cxLeft = c.left - canvasRect.left;
+      const cxRight = c.right - canvasRect.left;
+      const cy = c.top + c.height / 2 - canvasRect.top;
+
+      $$(".branch-col--left [data-connector-target]", row).forEach((target) => {
+        const t = target.getBoundingClientRect();
+        const tx = t.right - canvasRect.left;
+        const ty = t.top + t.height / 2 - canvasRect.top;
+        const dx = Math.abs(cxLeft - tx) * 0.45;
+        parts.push(`<path d="M ${cxLeft} ${cy} C ${cxLeft - dx} ${cy}, ${tx + dx} ${ty}, ${tx} ${ty}" ${branchStroke} />`);
+      });
+      $$(".branch-col--right [data-connector-target]", row).forEach((target) => {
+        const t = target.getBoundingClientRect();
+        const tx = t.left - canvasRect.left;
+        const ty = t.top + t.height / 2 - canvasRect.top;
+        const dx = Math.abs(tx - cxRight) * 0.45;
+        parts.push(`<path d="M ${cxRight} ${cy} C ${cxRight + dx} ${cy}, ${tx - dx} ${ty}, ${tx} ${ty}" ${branchStroke} />`);
+      });
+    }
+
+    if (centers.length) {
+      const first = centers[0];
+      const fx = first.left + first.width / 2 - canvasRect.left;
+      parts.unshift(`<line x1="${fx}" y1="0" x2="${fx}" y2="${first.top - canvasRect.top}" stroke="#881230" stroke-width="3" />`);
+    }
+    for (let i = 0; i < centers.length - 1; i += 1) {
+      const a = centers[i];
+      const b = centers[i + 1];
+      parts.unshift(
+        `<line x1="${a.left + a.width / 2 - canvasRect.left}" y1="${a.bottom - canvasRect.top}" x2="${b.left + b.width / 2 - canvasRect.left}" y2="${b.top - canvasRect.top}" stroke="#881230" stroke-width="3" />`
+      );
+    }
+    svg.innerHTML = parts.join("");
+  }
+
+  // ---------- Events ----------
+  function bindEvents() {
+    document.addEventListener("click", (event) => {
+      const target = event.target;
+
+      const statusBtn = target.closest(".popover-btn[data-status-action]");
+      if (statusBtn) {
+        event.stopPropagation();
+        setStatus(statusBtn.dataset.topicTarget, statusBtn.dataset.statusAction);
+        statusBtn.blur();
         return;
       }
-      const opt = e.target.closest(".q-opt");
-      if (!opt || opt.disabled) return;
-      const answers = quizState.get(currentId) || new Map();
-      answers.set(Number(opt.dataset.q), Number(opt.dataset.o));
-      quizState.set(currentId, answers);
-      const scroll = $("#drawer-body").scrollTop;
-      $("#drawer-body").innerHTML = quizHtml(topic);
-      renderMath($("#drawer-body"));
-      $("#drawer-body").scrollTop = scroll;
+
+      const openBtn = target.closest("[data-open-topic]");
+      if (openBtn) {
+        openTopic(openBtn.dataset.openTopic, "material");
+        return;
+      }
+
+      const quizOpt = target.closest("[data-quiz-question]");
+      if (quizOpt && activeTopicId) {
+        const answers = quizState.get(activeTopicId) || new Map();
+        answers.set(Number(quizOpt.dataset.quizQuestion), Number(quizOpt.dataset.quizOption));
+        quizState.set(activeTopicId, answers);
+        renderDrawerContent();
+        return;
+      }
+
+      if (target.id === "quiz-retry-btn" && activeTopicId) {
+        quizState.delete(activeTopicId);
+        renderDrawerContent();
+        return;
+      }
+
+      const results = $("#topic-search-results");
+      if (!results.hidden && !target.closest(".search-wrap")) results.hidden = true;
     });
 
-    document.addEventListener("keydown", (e) => {
-      if (!currentId) return;
-      if (e.key === "Escape") closeDrawer();
-      if (e.target.matches("input, textarea")) return;
-      if (e.key === "ArrowRight" && $("#next-btn").dataset.target) openTopic($("#next-btn").dataset.target);
-      if (e.key === "ArrowLeft" && $("#prev-btn").dataset.target) openTopic($("#prev-btn").dataset.target);
+    $("#tab-material").addEventListener("click", () => {
+      activeTab = "material";
+      renderDrawerContent();
     });
+    $("#tab-quiz").addEventListener("click", () => {
+      activeTab = "quiz";
+      renderDrawerContent();
+    });
+    $$(".drawer-status-btn[data-drawer-status]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (activeTopicId) setStatus(activeTopicId, btn.dataset.drawerStatus);
+      });
+    });
+    $("#drawer-prev-btn").addEventListener("click", () => step(-1));
+    $("#drawer-next-btn").addEventListener("click", () => step(1));
+    $("#drawer-close-btn").addEventListener("click", closeDrawer);
+    $("#drawer-backdrop").addEventListener("click", closeDrawer);
+
+    document.addEventListener("keydown", (event) => {
+      const results = $("#topic-search-results");
+      if (event.key === "Escape") {
+        if (!results.hidden) results.hidden = true;
+        else if (activeTopicId) closeDrawer();
+        return;
+      }
+      if (!activeTopicId || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
+      if (event.key === "ArrowLeft") step(-1);
+      else if (event.key === "ArrowRight") step(1);
+    });
+
+    $$(".block-btn[data-block-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const filter = btn.dataset.blockFilter || "all";
+        $$(".block-btn").forEach((b) => b.classList.toggle("is-active", b === btn));
+        $$(".rama-row, .unit-heading-row").forEach((row) => {
+          row.classList.toggle("is-dimmed", filter !== "all" && row.dataset.unitId !== filter);
+        });
+        if (filter !== "all") {
+          const first = document.getElementById(filter);
+          if (first) first.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      });
+    });
+
+    const searchInput = $("#topic-search-input");
+    searchInput.addEventListener("input", (e) => updateSearch(e.target.value));
+    $("#topic-search-results").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-search-topic]");
+      if (!btn) return;
+      const id = btn.dataset.searchTopic;
+      $("#topic-search-results").hidden = true;
+      searchInput.value = "";
+      const node = document.querySelector(`.node-wrapper[data-topic-id="${CSS.escape(id)}"]`);
+      if (node) node.scrollIntoView({ behavior: "smooth", block: "center" });
+      openTopic(id, "material");
+    });
+
+    $("#reset-progress-btn").addEventListener("click", () => {
+      if (!Object.keys(progress).length) return;
+      if (window.confirm("¿Querés reiniciar todo el progreso guardado en este navegador?")) {
+        progress = {};
+        saveProgress();
+        syncAllUI();
+      }
+    });
+
+    // Flip the quick-status popover below the node when it would hide under the sticky topbar.
+    $$(".node-wrapper[data-topic-id]").forEach((wrapper) => {
+      const place = () => wrapper.classList.toggle("popover-below", wrapper.getBoundingClientRect().top < 115);
+      wrapper.addEventListener("mouseenter", place);
+      wrapper.addEventListener("focusin", place);
+    });
+
+    if ("ResizeObserver" in window) new ResizeObserver(drawConnectors).observe($("#roadmap-canvas"));
+    window.addEventListener("resize", drawConnectors);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawConnectors);
   }
 
   function openFromHash() {
-    const match = location.hash.match(/^#tema=(.+)$/);
-    if (match && byId.has(decodeURIComponent(match[1]))) openTopic(decodeURIComponent(match[1]), { pushHash: false });
+    const hash = location.hash;
+    if (!hash.startsWith("#tema=")) return;
+    const id = decodeURIComponent(hash.slice("#tema=".length));
+    if (byId.has(id)) openTopic(id, "material");
   }
 
   function init() {
-    renderOverview();
-    renderTree();
-    bindDrawer();
-    $("#search-input").addEventListener("input", applyFilters);
-    $("#reset-btn").addEventListener("click", () => {
-      if (!confirm("¿Reiniciar todo el progreso de estudio?")) return;
-      progress = {};
-      saveProgress();
-      refreshStatus();
-    });
-    window.addEventListener("hashchange", openFromHash);
-    applyFilters();
-    refreshStatus();
+    renderHeader();
+    renderCanvas();
+    renderMath($("#roadmap-canvas"));
+    bindEvents();
+    syncAllUI();
+    drawConnectors();
     openFromHash();
   }
 
-  init();
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
 })();
